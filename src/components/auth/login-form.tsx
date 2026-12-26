@@ -19,6 +19,8 @@ const ERROR_MESSAGES: Record<string, string> = {
     "Your account has been deactivated. Please contact your college administrator.",
   no_profile:
     "No app profile was found for this login. Ask your admin to finish setting up your account.",
+  db_error:
+    "Could not load your profile due to a database permission or query error. Check the server terminal log for the exact Postgres error code.",
   setup:
     "Supabase keys are not configured yet. Copy .env.example to .env.local and add your keys.",
 };
@@ -56,18 +58,27 @@ export function LoginForm({ initialError, supabaseConfigured }: LoginFormProps) 
         return;
       }
 
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("role, is_active, must_change_password")
-        .eq("id", data.user.id)
-        .maybeSingle();
+      // Verify profile via server route so real DB errors are logged in the server terminal
+      const statusRes = await fetch("/api/auth/profile-status", {
+        cache: "no-store",
+      });
+      const statusData = await statusRes.json().catch(() => null);
 
-      if (profileError || !profile) {
+      if (!statusRes.ok || !statusData?.profile) {
         await supabase.auth.signOut();
-        setError(ERROR_MESSAGES.no_profile);
+        setError(
+          statusData?.error ||
+            "Could not load your profile. Check the server terminal log for details."
+        );
         setLoading(false);
         return;
       }
+
+      const profile = statusData.profile as {
+        role: string;
+        is_active: boolean;
+        must_change_password: boolean;
+      };
 
       if (!profile.is_active) {
         await supabase.auth.signOut();

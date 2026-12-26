@@ -65,13 +65,28 @@ export async function proxy(request: NextRequest) {
   }
 
   // Authenticated user: read own profile (allowed even while inactive or must_change_password=true)
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("role, is_active, must_change_password")
     .eq("id", user.id)
     .maybeSingle();
 
+  if (profileError) {
+    console.error("[proxy] Database error reading public.profiles:", {
+      userId: user.id,
+      code: profileError.code,
+      message: profileError.message,
+      details: profileError.details,
+      hint: profileError.hint,
+    });
+    if (pathname !== "/login") {
+      return NextResponse.redirect(new URL("/login?error=db_error", request.url));
+    }
+    return response;
+  }
+
   if (!profile) {
+    console.error("[proxy] No row found in public.profiles for user:", user.id);
     if (pathname !== "/login") {
       return NextResponse.redirect(new URL("/login?error=no_profile", request.url));
     }

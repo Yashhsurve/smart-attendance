@@ -43,7 +43,21 @@ export async function getSessionProfile(): Promise<{
     .eq("id", user.id)
     .maybeSingle();
 
-  if (profileError || !profile) return null;
+  if (profileError) {
+    console.error("[auth] Database error reading public.profiles:", {
+      userId: user.id,
+      code: profileError.code,
+      message: profileError.message,
+      details: profileError.details,
+      hint: profileError.hint,
+    });
+    return null;
+  }
+
+  if (!profile) {
+    console.error("[auth] No row found in public.profiles for user:", user.id);
+    return null;
+  }
 
   return { userId: user.id, profile: profile as Profile };
 }
