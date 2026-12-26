@@ -98,3 +98,18 @@
     @apply bg-background text-foreground font-sans antialiased;
   }
 }
+
+/* Keep html5-qrcode camera stream neatly inside its square box without clipping the QR */
+#sa-qr-reader {
+  width: 100% !important;
+  border: none !important;
+  background: #000;
+}
+#sa-qr-reader video {
+  width: 100% !important;
+  height: auto !important;
+  aspect-ratio: 1 / 1;
+  object-fit: contain !important;
+  display: block;
+  margin: 0 auto;
+}

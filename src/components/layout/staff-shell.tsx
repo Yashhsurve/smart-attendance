@@ -15,6 +15,22 @@ const STAFF_TABS = [
   { label: "Profile", href: "/staff/profile", icon: User },
 ];
 
+const PAGE_TITLES: Record<string, string> = {
+  "/staff": "Home",
+  "/staff/scan": "Scan QR",
+  "/staff/history": "History",
+  "/staff/profile": "Profile",
+  "/staff/requests": "Requests",
+};
+
+function getPageTitle(pathname: string): string {
+  if (PAGE_TITLES[pathname]) return PAGE_TITLES[pathname];
+  const match = Object.keys(PAGE_TITLES).find(
+    (key) => key !== "/staff" && pathname.startsWith(key)
+  );
+  return match ? PAGE_TITLES[match] : "Home";
+}
+
 export function StaffShell({
   collegeName,
   children,
@@ -23,15 +39,21 @@ export function StaffShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const pageTitle = getPageTitle(pathname);
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-background/90 px-4 backdrop-blur-sm">
-        <Link href="/staff" className="flex items-center gap-2 min-w-0">
+        <Link href="/staff" className="flex items-center gap-2.5 min-w-0">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <QrCode className="h-4 w-4" />
           </div>
-          <span className="truncate text-sm font-bold">{collegeName}</span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-bold leading-tight">{pageTitle}</p>
+            <p className="truncate text-[11px] text-muted-foreground leading-tight">
+              {collegeName}
+            </p>
+          </div>
         </Link>
         <div className="flex items-center gap-1 shrink-0">
           <ThemeToggle />

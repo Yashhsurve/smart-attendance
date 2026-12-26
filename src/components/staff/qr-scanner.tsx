@@ -67,6 +67,11 @@ export function QrScanner() {
   const scannerContainerId = "sa-qr-reader";
   const scannerRef = React.useRef<Html5Qrcode | null>(null);
   const busyRef = React.useRef(false);
+  const gpsPromiseRef = React.useRef<Promise<{
+    lat: number;
+    lng: number;
+    accuracy: number;
+  }> | null>(null);
 
   const [cameraState, setCameraState] = React.useState<"starting" | "ready" | "error">(
     "starting"
@@ -74,7 +79,7 @@ export function QrScanner() {
   const [cameraError, setCameraError] = React.useState<string | null>(null);
 
   const [gps, setGps] = React.useState<{
-    status: "fetching" | "ready" | "error";
+    status: "fetching" | "retrying" | "ready" | "error";
     lat?: number;
     lng?: number;
     accuracy?: number;
@@ -95,42 +100,96 @@ export function QrScanner() {
   );
   const [confirming, setConfirming] = React.useState(false);
 
+  const requestPositionOnce = React.useCallback(
+    (options: PositionOptions): Promise<{ lat: number; lng: number; accuracy: number }> => {
+      return new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            resolve({
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              accuracy: pos.coords.accuracy,
+            });
+          },
+          (err) => reject(err),
+          options
+        );
+      });
+    },
+    []
+  );
+
   const fetchLocation = React.useCallback((): Promise<{
     lat: number;
     lng: number;
     accuracy: number;
   }> => {
-    return new Promise((resolve, reject) => {
+    // Reuse an in-flight GPS lookup so scanning during warm-up waits cleanly
+    if (gpsPromiseRef.current) {
+      return gpsPromiseRef.current;
+    }
+
+    const promise = (async () => {
       if (!navigator.geolocation) {
         const msg = "GPS location is not supported on this browser.";
         setGps({ status: "error", error: msg });
-        reject(new Error(msg));
-        return;
+        throw new Error(msg);
       }
 
       setGps((prev) => ({ ...prev, status: "fetching", error: undefined }));
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const coords = {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracy: pos.coords.accuracy,
-          };
-          setGps({ status: "ready", ...coords });
-          resolve(coords);
-        },
-        (err) => {
-          const msg =
-            err.code === err.PERMISSION_DENIED
-              ? "Location permission denied. Allow GPS access in browser settings."
-              : err.message || "Could not get your GPS location.";
-          setGps({ status: "error", error: msg });
-          reject(new Error(msg));
-        },
-        { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 }
-      );
-    });
-  }, []);
+
+      try {
+        // Attempt 1: generous 25s timeout for first cold GPS lock on phones
+        const coords = await requestPositionOnce({
+          enableHighAccuracy: true,
+          timeout: 25000,
+          maximumAge: 15000,
+        });
+        setGps({ status: "ready", ...coords });
+        return coords;
+      } catch (firstErr) {
+        const geoErr = firstErr as GeolocationPositionError;
+
+        // If location timed out, retry once automatically
+        if (geoErr?.code === 3 /* TIMEOUT */) {
+          setGps((prev) => ({ ...prev, status: "retrying", error: undefined }));
+          try {
+            const retryCoords = await requestPositionOnce({
+              enableHighAccuracy: true,
+              timeout: 20000,
+              maximumAge: 30000,
+            });
+            setGps({ status: "ready", ...retryCoords });
+            return retryCoords;
+          } catch (retryErr) {
+            const rErr = retryErr as GeolocationPositionError;
+            const msg =
+              rErr?.code === 1
+                ? "Location permission denied. Allow GPS access in your browser settings."
+                : rErr?.code === 3
+                  ? "Location (GPS) timed out twice. Make sure Location Services are ON, move near a window or open sky, and tap Retry."
+                  : `Location error: ${rErr?.message || "Could not get GPS position."}`;
+            setGps({ status: "error", error: msg });
+            throw new Error(msg);
+          }
+        }
+
+        const msg =
+          geoErr?.code === 1
+            ? "Location permission denied. Allow GPS access in your browser settings."
+            : geoErr?.code === 2
+              ? "Location unavailable. Turn ON GPS/Location Services on your phone and try again."
+              : `Location error: ${geoErr?.message || "Could not get GPS position."}`;
+        setGps({ status: "error", error: msg });
+        throw new Error(msg);
+      } finally {
+        gpsPromiseRef.current = null;
+      }
+    })();
+
+    gpsPromiseRef.current = promise;
+    return promise;
+  }, [requestPositionOnce]);
 
   const stopCamera = React.useCallback(async () => {
     const instance = scannerRef.current;
@@ -277,7 +336,15 @@ export function QrScanner() {
 
       await instance.start(
         { facingMode: "environment" },
-        { fps: 10, qrbox: { width: 240, height: 240 } },
+        {
+          fps: 10,
+          aspectRatio: 1.0,
+          qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
+            const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+            const size = Math.max(160, Math.floor(minEdge * 0.8));
+            return { width: size, height: size };
+          },
+        },
         (decodedText) => {
           void handleDecodedToken(decodedText);
         },
@@ -402,18 +469,15 @@ export function QrScanner() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">Scan Kiosk QR</h1>
-        <p className="text-xs text-muted-foreground">
-          Point your camera at the rotating QR code on the college kiosk screen.
-        </p>
-      </div>
+      <p className="text-xs text-muted-foreground">
+        Point your camera at the rotating QR code on the college kiosk screen. Keep the full square code inside the frame.
+      </p>
 
       {/* GPS Status Bar */}
       <div className="flex items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2.5 text-xs">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-start gap-2 min-w-0">
           <MapPin
-            className={`h-4 w-4 shrink-0 ${
+            className={`h-4 w-4 shrink-0 mt-0.5 ${
               gps.status === "ready"
                 ? "text-emerald-600 dark:text-emerald-400"
                 : gps.status === "error"
@@ -421,31 +485,38 @@ export function QrScanner() {
                   : "text-amber-500 animate-pulse"
             }`}
           />
-          <span className="truncate">
+          <span className="leading-snug">
             {gps.status === "ready"
-              ? `GPS ready (±${Math.round(gps.accuracy ?? 0)} m)`
-              : gps.status === "fetching"
-                ? "Fetching GPS location..."
-                : gps.error || "Location unavailable"}
+              ? `Location ready (±${Math.round(gps.accuracy ?? 0)} m)`
+              : gps.status === "retrying"
+                ? "Location is taking a moment — retrying GPS..."
+                : gps.status === "fetching"
+                  ? "Getting your GPS location..."
+                  : gps.error || "Location unavailable"}
           </span>
         </div>
         <Button
           type="button"
-          variant="ghost"
+          variant={gps.status === "error" ? "outline" : "ghost"}
           size="sm"
-          className="h-7 px-2 text-xs"
+          className="h-7 shrink-0 px-2 text-xs"
           onClick={() => void fetchLocation().catch(() => {})}
-          disabled={gps.status === "fetching"}
+          disabled={gps.status === "fetching" || gps.status === "retrying"}
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${gps.status === "fetching" ? "animate-spin" : ""}`} />
+          <RefreshCw
+            className={`h-3.5 w-3.5 ${
+              gps.status === "fetching" || gps.status === "retrying" ? "animate-spin" : ""
+            }`}
+          />
+          {gps.status === "error" && "Retry"}
         </Button>
       </div>
 
-      {/* Camera Preview */}
+      {/* Camera Preview — clean square that fits the whole QR code */}
       <Card className="overflow-hidden">
         <CardContent className="p-3">
-          <div className="relative overflow-hidden rounded-xl bg-black aspect-square w-full">
-            <div id={scannerContainerId} className="h-full w-full" />
+          <div className="relative mx-auto w-full max-w-[360px] min-h-[280px] overflow-hidden rounded-xl bg-black">
+            <div id={scannerContainerId} className="w-full" />
 
             {cameraState === "starting" && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted text-muted-foreground">
@@ -455,9 +526,15 @@ export function QrScanner() {
             )}
 
             {processing && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 text-white">
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/75 text-white px-4 text-center">
                 <Loader2 className="h-8 w-8 animate-spin" />
-                <p className="text-sm font-medium">Verifying QR, device & location...</p>
+                <p className="text-sm font-medium">
+                  {gps.status === "retrying"
+                    ? "Retrying GPS location..."
+                    : gps.status === "fetching"
+                      ? "Waiting for GPS location..."
+                      : "Verifying QR, device & location..."}
+                </p>
               </div>
             )}
           </div>
