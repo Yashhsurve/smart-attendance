@@ -1,9 +1,12 @@
 import type { NextConfig } from "next";
 
+// Note: cacheComponents is intentionally omitted because this is an authenticated,
+// real-time attendance app where pages and QR/auth API routes must always reflect
+// live server state rather than prerendered caches.
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  images: {
+    unoptimized: true,
+  },
   turbopack: {
     rules: {
       "*.css": {
