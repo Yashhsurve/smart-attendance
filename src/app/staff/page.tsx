@@ -122,8 +122,11 @@ export default async function StaffHomePage() {
             </p>
             <p>
               Latest:{" "}
-              {formatISTDate(`${openPastRecords[0].attendance_date}T00:00:00+05:30`)}.
-              Please contact Admin (correction requests arrive in Phase 3).
+              {formatISTDate(`${openPastRecords[0].attendance_date}T00:00:00+05:30`)}.{" "}
+              <Link href="/staff/requests?tab=corrections" className="underline font-medium">
+                Submit a correction request
+              </Link>
+              .
             </p>
           </div>
         </Alert>

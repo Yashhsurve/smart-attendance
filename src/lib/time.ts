@@ -106,3 +106,35 @@ export function addMinutesToTime(timeValue: string, minutesToAdd: number): strin
   const m = total % 60;
   return formatTime12h(`${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00`);
 }
+
+/** Converts an IST calendar date (YYYY-MM-DD) + HH:MM time into UTC ISO string */
+export function istDateTimeToISO(dateStr: string, timeHHMM: string): string {
+  const cleanTime = timeHHMM.length === 5 ? `${timeHHMM}:00` : timeHHMM;
+  const dt = new Date(`${dateStr}T${cleanTime}+05:30`);
+  return dt.toISOString();
+}
+
+/** Extracts HH:MM in Asia/Kolkata from a UTC ISO timestamp (for <input type="time">) */
+export function isoToISTTimeInput(value: string | null | undefined): string {
+  if (!value) return "";
+  const dt = new Date(value);
+  if (Number.isNaN(dt.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: APP_TIMEZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(dt);
+  const h = parts.find((p) => p.type === "hour")?.value ?? "00";
+  const m = parts.find((p) => p.type === "minute")?.value ?? "00";
+  return `${h === "24" ? "00" : h}:${m}`;
+}
+
+/** Counts inclusive calendar days between two YYYY-MM-DD strings */
+export function countDaysInclusive(startDate: string, endDate: string): number {
+  const [sy, sm, sd] = startDate.split("-").map(Number);
+  const [ey, em, ed] = endDate.split("-").map(Number);
+  const start = Date.UTC(sy, sm - 1, sd);
+  const end = Date.UTC(ey, em - 1, ed);
+  return Math.max(0, Math.round((end - start) / 86400000) + 1);
+}

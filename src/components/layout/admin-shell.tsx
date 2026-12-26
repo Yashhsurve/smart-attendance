@@ -53,34 +53,10 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: "Attendance",
     items: [
-      {
-        label: "Leave Requests",
-        href: "/admin/leaves",
-        icon: CalendarCheck,
-        badge: "Phase 3",
-        disabled: true,
-      },
-      {
-        label: "Corrections",
-        href: "/admin/corrections",
-        icon: ClipboardCheck,
-        badge: "Phase 3",
-        disabled: true,
-      },
-      {
-        label: "Reports",
-        href: "/admin/reports",
-        icon: FileSpreadsheet,
-        badge: "Phase 3",
-        disabled: true,
-      },
-      {
-        label: "Audit Logs",
-        href: "/admin/audit-logs",
-        icon: History,
-        badge: "Phase 3",
-        disabled: true,
-      },
+      { label: "Leave Requests", href: "/admin/leaves", icon: CalendarCheck },
+      { label: "Corrections", href: "/admin/corrections", icon: ClipboardCheck },
+      { label: "Reports", href: "/admin/reports", icon: FileSpreadsheet },
+      { label: "Audit Logs", href: "/admin/audit-logs", icon: History },
     ],
   },
   {

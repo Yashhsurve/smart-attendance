@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, Home, QrCode, User } from "lucide-react";
+import { CalendarDays, FilePlus2, Home, QrCode, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { SignOutButton } from "@/components/layout/sign-out-button";
@@ -12,6 +12,7 @@ const STAFF_TABS = [
   { label: "Home", href: "/staff", icon: Home },
   { label: "Scan", href: "/staff/scan", icon: QrCode },
   { label: "History", href: "/staff/history", icon: CalendarDays },
+  { label: "Requests", href: "/staff/requests", icon: FilePlus2 },
   { label: "Profile", href: "/staff/profile", icon: User },
 ];
 
@@ -64,7 +65,7 @@ export function StaffShell({
       <main className="mx-auto w-full max-w-md flex-1 p-4 pb-24">{children}</main>
 
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 backdrop-blur-sm">
-        <div className="mx-auto grid max-w-md grid-cols-4 px-2 py-1.5">
+        <div className="mx-auto grid max-w-md grid-cols-5 px-1 py-1.5">
           {STAFF_TABS.map((tab) => {
             const Icon = tab.icon;
             const active =
