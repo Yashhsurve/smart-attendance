@@ -1,174 +1,256 @@
+import Link from "next/link";
+import {
+  AlertTriangle,
+  CalendarDays,
+  CheckCircle2,
+  Clock,
+  LogIn,
+  LogOut,
+  QrCode,
+  Smartphone,
+} from "lucide-react";
 import { requirePageRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { QrCode, Smartphone, Clock, Building2, BadgeCheck } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { ThemeToggle } from "@/components/theme-toggle";
-import { SignOutButton } from "@/components/layout/sign-out-button";
-import { formatTime12h, formatWorkingDays } from "@/lib/time";
+import { Button } from "@/components/ui/button";
+import { Alert } from "@/components/ui/alert";
+import {
+  formatDuration,
+  formatISTDate,
+  formatISTTime,
+  formatTime12h,
+  todayISTDateString,
+} from "@/lib/time";
+import { STATUS_META, getIsoWeekday, resolveRecordDisplayStatus } from "@/lib/attendance";
+import type { AttendanceStatus } from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
 export default async function StaffHomePage() {
   const profile = await requirePageRole(["staff"]);
   const supabase = await createClient();
-  const admin = createAdminClient();
+  const today = todayISTDateString();
 
-  const [{ data: staff }, { data: device }, { data: settings }] = await Promise.all([
+  const [
+    { data: staff },
+    { data: todayRec },
+    { data: todayHoliday },
+    { data: device },
+    { data: openPastRecords },
+  ] = await Promise.all([
     supabase
       .from("staff_profiles")
       .select(
         `
-        employee_code, designation, appointment_type, phone, joined_on,
-        department:departments (name, code),
+        employee_code, designation,
         shift:shifts (name, start_time, end_time, grace_minutes, working_days)
       `
       )
       .eq("id", profile.id)
       .maybeSingle(),
     supabase
+      .from("attendance_records")
+      .select("*")
+      .eq("staff_id", profile.id)
+      .eq("attendance_date", today)
+      .maybeSingle(),
+    supabase
+      .from("holidays")
+      .select("name, holiday_type")
+      .eq("holiday_date", today)
+      .maybeSingle(),
+    supabase
       .from("staff_devices")
-      .select("device_label, registered_at")
+      .select("device_label")
       .eq("staff_id", profile.id)
       .eq("is_active", true)
       .maybeSingle(),
-    supabase.from("campus_settings").select("college_name").eq("id", 1).maybeSingle(),
+    supabase
+      .from("attendance_records")
+      .select("attendance_date")
+      .eq("staff_id", profile.id)
+      .lt("attendance_date", today)
+      .not("check_in_at", "is", null)
+      .is("check_out_at", null)
+      .order("attendance_date", { ascending: false })
+      .limit(3),
   ]);
 
-  let avatarUrl: string | null = null;
-  if (profile.avatar_path) {
-    const { data: signed } = await admin.storage
-      .from("staff-photos")
-      .createSignedUrl(profile.avatar_path, 3600);
-    avatarUrl = signed?.signedUrl ?? null;
-  }
-
-  const department = staff?.department
-    ? Array.isArray(staff.department)
-      ? staff.department[0]
-      : staff.department
-    : null;
   const shift = staff?.shift
     ? Array.isArray(staff.shift)
       ? staff.shift[0]
       : staff.shift
     : null;
 
-  const initials = profile.full_name
-    .split(" ")
-    .map((p) => p[0])
-    .filter(Boolean)
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
+  const isWeekend = shift
+    ? !shift.working_days.includes(getIsoWeekday(today))
+    : false;
+
+  const display = todayRec
+    ? resolveRecordDisplayStatus({
+        recordStatus: todayRec.status as AttendanceStatus,
+        attendanceDate: todayRec.attendance_date,
+        checkInAt: todayRec.check_in_at,
+        checkOutAt: todayRec.check_out_at,
+        needsReview: todayRec.needs_review,
+        todayIST: today,
+      })
+    : null;
+
+  const isCompleted = Boolean(todayRec?.check_in_at && todayRec?.check_out_at);
+  const isCheckedInOnly = Boolean(todayRec?.check_in_at && !todayRec?.check_out_at);
 
   return (
-    <div className="min-h-screen bg-background pb-10">
-      <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b bg-background/90 px-4 backdrop-blur-sm">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <QrCode className="h-4 w-4" />
+    <div className="space-y-4">
+      <div className="pt-1">
+        <p className="text-xs font-medium text-muted-foreground">
+          {formatISTDate(`${today}T00:00:00+05:30`)} · IST
+        </p>
+        <h1 className="text-xl font-bold tracking-tight">
+          Hi, {profile.full_name.split(" ")[0]}
+        </h1>
+      </div>
+
+      {/* Warning for any past-day missing check-out */}
+      {openPastRecords && openPastRecords.length > 0 && (
+        <Alert variant="warning">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          <div className="text-xs space-y-0.5">
+            <p className="font-semibold">
+              {openPastRecords.length} past day(s) flagged for missing check-out
+            </p>
+            <p>
+              Latest:{" "}
+              {formatISTDate(`${openPastRecords[0].attendance_date}T00:00:00+05:30`)}.
+              Please contact Admin (correction requests arrive in Phase 3).
+            </p>
           </div>
-          <span className="text-sm font-bold truncate">
-            {settings?.college_name ?? "Smart Attendance"}
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
-          <ThemeToggle />
-          <SignOutButton label="" variant="ghost" size="icon" title="Sign out" />
-        </div>
-      </header>
+        </Alert>
+      )}
 
-      <main className="mx-auto max-w-md space-y-4 p-4">
-        <Card>
-          <CardContent className="flex items-center gap-4 p-5">
-            {avatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={avatarUrl}
-                alt={profile.full_name}
-                className="h-14 w-14 rounded-full object-cover border shrink-0"
-              />
+      {/* Today's Status Card */}
+      <Card className="overflow-hidden border-primary/20">
+        <CardHeader className="bg-primary/5 pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-base">Today&apos;s Attendance</CardTitle>
+              <CardDescription className="text-xs">
+                {shift
+                  ? `${formatTime12h(shift.start_time)} – ${formatTime12h(shift.end_time)}`
+                  : "Shift not assigned"}
+              </CardDescription>
+            </div>
+            {display ? (
+              <Badge variant={STATUS_META[display.displayStatus].variant}>
+                {STATUS_META[display.displayStatus].label}
+              </Badge>
+            ) : todayHoliday ? (
+              <Badge variant="secondary">Holiday</Badge>
+            ) : isWeekend ? (
+              <Badge variant="outline">Weekend</Badge>
             ) : (
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-primary/15 text-lg font-bold text-primary">
-                {initials}
-              </div>
+              <Badge variant="outline">Not Checked In</Badge>
             )}
-            <div className="min-w-0">
-              <h1 className="truncate text-lg font-bold">{profile.full_name}</h1>
-              <p className="truncate text-xs text-muted-foreground">{profile.email}</p>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {staff?.employee_code && (
-                  <Badge variant="outline" className="font-mono text-[10px]">
-                    {staff.employee_code}
-                  </Badge>
-                )}
-                <Badge variant="success" className="text-[10px]">
-                  <BadgeCheck className="h-3 w-3" />
-                  Active
-                </Badge>
-              </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4 pt-4">
+          {todayHoliday && !todayRec && (
+            <p className="text-xs text-muted-foreground">
+              Today is a holiday: <strong>{todayHoliday.name}</strong>.
+            </p>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-lg border bg-muted/30 p-3">
+              <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <LogIn className="h-3.5 w-3.5" />
+                Check-In
+              </p>
+              <p className="mt-1 font-mono text-base font-bold">
+                {todayRec?.check_in_at ? formatISTTime(todayRec.check_in_at) : "—"}
+              </p>
+              {todayRec && todayRec.late_minutes > 0 && (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                  {todayRec.late_minutes} min late
+                </p>
+              )}
             </div>
-          </CardContent>
-        </Card>
+            <div className="rounded-lg border bg-muted/30 p-3">
+              <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <LogOut className="h-3.5 w-3.5" />
+                Check-Out
+              </p>
+              <p className="mt-1 font-mono text-base font-bold">
+                {todayRec?.check_out_at ? formatISTTime(todayRec.check_out_at) : "—"}
+              </p>
+              {todayRec?.work_minutes !== null && todayRec?.work_minutes !== undefined && (
+                <p className="text-[11px] text-muted-foreground">
+                  {formatDuration(todayRec.work_minutes)} worked
+                </p>
+              )}
+            </div>
+          </div>
 
-        <Card className="border-dashed">
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <QrCode className="h-4 w-4 text-primary" />
-              QR Check-In / Check-Out
-            </CardTitle>
-            <CardDescription>
-              Camera scanner and campus radius check are coming in Phase 2.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Badge variant="secondary">Phase 2 Next</Badge>
-          </CardContent>
-        </Card>
+          {todayRec?.needs_review && (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+              Flagged for admin review (short shift below 4 hours or missing check-out).
+            </p>
+          )}
 
+          {isCompleted ? (
+            <div className="flex items-center justify-center gap-2 rounded-lg bg-emerald-50 p-3 text-sm font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+              <CheckCircle2 className="h-4 w-4" />
+              Today&apos;s attendance is complete
+            </div>
+          ) : (
+            <Button asChild size="lg" className="w-full h-12 text-base shadow-sm">
+              <Link href="/staff/scan">
+                <QrCode className="h-5 w-5" />
+                {isCheckedInOnly ? "Scan QR to Check Out" : "Scan Kiosk QR to Check In"}
+              </Link>
+            </Button>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Quick Info Tiles */}
+      <div className="grid grid-cols-2 gap-3">
+        <Link href="/staff/history">
+          <Card className="h-full transition-colors hover:bg-accent/30">
+            <CardContent className="flex flex-col gap-1.5 p-4">
+              <CalendarDays className="h-5 w-5 text-primary" />
+              <p className="text-sm font-semibold">My History</p>
+              <p className="text-xs text-muted-foreground">Monthly attendance log</p>
+            </CardContent>
+          </Card>
+        </Link>
+        <Link href="/staff/profile">
+          <Card className="h-full transition-colors hover:bg-accent/30">
+            <CardContent className="flex flex-col gap-1.5 p-4">
+              <Smartphone className="h-5 w-5 text-primary" />
+              <p className="text-sm font-semibold">
+                {device ? "Phone Bound" : "Device Ready"}
+              </p>
+              <p className="text-xs text-muted-foreground truncate">
+                {device ? device.device_label || "Registered" : "Binds on first scan"}
+              </p>
+            </CardContent>
+          </Card>
+        </Link>
+      </div>
+
+      {shift && (
         <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-semibold">Your Work Profile</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            <div className="flex items-start gap-3">
-              <Building2 className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
-              <div>
-                <p className="font-medium">{department?.name ?? "—"}</p>
-                <p className="text-xs text-muted-foreground capitalize">
-                  {staff?.designation ?? "—"} · {staff?.appointment_type ?? "—"}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-start gap-3">
-              <Clock className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
-              <div>
-                <p className="font-medium">{shift?.name ?? "—"}</p>
-                <p className="text-xs text-muted-foreground">
-                  {shift
-                    ? `${formatTime12h(shift.start_time)} – ${formatTime12h(shift.end_time)} · ${formatWorkingDays(shift.working_days)}`
-                    : "—"}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-start gap-3">
-              <Smartphone className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
-              <div>
-                <p className="font-medium">
-                  {device ? device.device_label || "Registered phone" : "No phone bound yet"}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {device
-                    ? "Only this device can mark your attendance."
-                    : "Your first QR scan in Phase 2 will register this phone."}
-                </p>
-              </div>
-            </div>
+          <CardContent className="flex items-center gap-3 p-4 text-xs text-muted-foreground">
+            <Clock className="h-4 w-4 shrink-0 text-primary" />
+            <span>
+              On-time grace period: <strong>{shift.grace_minutes} min</strong> after{" "}
+              {formatTime12h(shift.start_time)}.
+            </span>
           </CardContent>
         </Card>
-      </main>
+      )}
     </div>
   );
 }

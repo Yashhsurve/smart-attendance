@@ -1,0 +1,73 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { CalendarDays, Home, QrCode, User } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { SignOutButton } from "@/components/layout/sign-out-button";
+
+const STAFF_TABS = [
+  { label: "Home", href: "/staff", icon: Home },
+  { label: "Scan", href: "/staff/scan", icon: QrCode },
+  { label: "History", href: "/staff/history", icon: CalendarDays },
+  { label: "Profile", href: "/staff/profile", icon: User },
+];
+
+export function StaffShell({
+  collegeName,
+  children,
+}: {
+  collegeName: string;
+  children: React.ReactNode;
+}) {
+  const pathname = usePathname();
+
+  return (
+    <div className="flex min-h-screen flex-col bg-background">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-background/90 px-4 backdrop-blur-sm">
+        <Link href="/staff" className="flex items-center gap-2 min-w-0">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+            <QrCode className="h-4 w-4" />
+          </div>
+          <span className="truncate text-sm font-bold">{collegeName}</span>
+        </Link>
+        <div className="flex items-center gap-1 shrink-0">
+          <ThemeToggle />
+          <SignOutButton label="" variant="ghost" size="icon" title="Sign out" />
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-md flex-1 p-4 pb-24">{children}</main>
+
+      <nav className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 backdrop-blur-sm">
+        <div className="mx-auto grid max-w-md grid-cols-4 px-2 py-1.5">
+          {STAFF_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active =
+              tab.href === "/staff"
+                ? pathname === "/staff"
+                : pathname.startsWith(tab.href);
+
+            return (
+              <Link
+                key={tab.href}
+                href={tab.href}
+                className={cn(
+                  "flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium transition-colors",
+                  active
+                    ? "text-primary bg-primary/10"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Icon className="h-4 w-4" />
+                <span>{tab.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+}
